@@ -39,7 +39,20 @@ spec:
               value: "2000"
             - name: ZOOKEEPER_SYNC_LIMIT
               value: "2"
+          readinessProbe:
+            tcpSocket:
+              port: 2181
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 2181
+            initialDelaySeconds: 20
+            periodSeconds: 20
           resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
             limits:
               memory: "1000Mi"
               cpu: "1000m"

@@ -1,528 +1,332 @@
-# NYC Taxi Data Streaming Pipeline with Neo4j & Kafka
+# GraphStream
 
-A highly scalable and highly available data processing pipeline that streams NYC Yellow Taxi data through Kafka into Neo4j for near real-time graph analytics using Graph Data Science (GDS) algorithms.
+**Real-Time Mobility Analytics Platform**
 
-## Architecture Overview
+GraphStream turns a Kafka-to-Neo4j NYC taxi pipeline into a usable full-stack product. An Angular application presents graph-derived metrics, PageRank, breadth-first routes, recent trips, and a resilient live event stream through a typed FastAPI boundary. The browser never connects to Kafka or Neo4j and receives no service credentials.
 
-This pipeline demonstrates how to create a distributed data processing system using:
-- **Kubernetes (Minikube)**: Container orchestration
-- **Kafka + Zookeeper**: Distributed streaming platform for data ingestion
-- **Kafka Connect**: Bridge between Kafka and Neo4j with the Neo4j Sink Connector
-- **Neo4j + GDS**: Graph database for storage and analytics
-- **Python**: Data producer and analytics interface
+The included stream is a **replay of public March 2022 NYC Taxi & Limousine Commission (TLC) Yellow Taxi Trip Record data**. It is not current passenger telemetry.
 
-### Data Flow
+## Product preview
+
+The screenshots below use deterministic E2E fixtures shaped like real API responses so loading, healthy, and graph-interaction states remain reproducible. The counts shown (1,530 trips and 42 zones) were independently measured from the public source parquet with `data_producer.load_trips`.
+
+![GraphStream operations overview](docs/screenshots/graphstream.cy.ts/overview-desktop.png)
+
+![GraphStream graph explorer](docs/screenshots/graphstream.cy.ts/graph-explorer-desktop.png)
+
+<img src="docs/screenshots/graphstream.cy.ts/overview-mobile-390.png" alt="GraphStream operations overview at 390 pixels" width="390">
+
+## Architecture
+
+```mermaid
+flowchart LR
+  TLC[Public NYC TLC parquet] --> Producer[Python replay producer]
+  Producer --> Topic[(Kafka topic)]
+  Topic --> Connect[Kafka Connect\nNeo4j sink]
+  Connect --> Neo4j[(Neo4j + GDS)]
+
+  Topic --> Consumer[FastAPI managed consumer\ndistinct consumer group]
+  Consumer --> Hub[WebSocket broadcast hub]
+  Hub -->|/ws/trips| Angular[Angular application]
+
+  Angular -->|typed /api REST| API[FastAPI]
+  API --> Repository[Shared Neo4j repository]
+  Repository --> Neo4j
 ```
-Data Producer → Kafka Topic → Kafka Connect → Neo4j Graph → Analytics Interface
+
+One application-managed Kafka consumer feeds all connected WebSocket clients. Kafka Connect remains a separate consumer and continues to persist the same topic to Neo4j. REST calls use the shared Neo4j repository, parameterized Cypher, whitelisted sort/weight fields, and isolated per-request GDS projections with best-effort cleanup.
+
+## Features
+
+- **Operations overview:** actual Neo4j node/trip counts, fare and distance aggregates, independent API/Kafka/Neo4j health, ingestion state, rankings, and recent trips.
+- **Graph explorer:** interactive SVG graph with pan, zoom, filtering, node selection, trip-volume/PageRank encoding, and an accessible table representation.
+- **Route explorer:** validated zone selection, BFS through FastAPI/GDS, same-zone and no-path behavior, and highlighted route nodes/edges.
+- **Live trips:** `/ws/trips` consumption, exponential reconnection (1–30 seconds), stable Kafka offset IDs for deduplication, pause/resume, client filters, a bounded 10,000-event buffer, and Angular CDK virtual scrolling.
+- **Rankings:** weighted PageRank controls for `distance` or `fare`, validated iteration limits, filtering, sorting, a table, and a plain-language explanation.
+- **Resilient UI:** explicit loading, empty, error, degraded, connecting, connected, reconnecting, and disconnected states.
+- **Accessible responsive shell:** semantic headings/tables/labels, skip link, visible focus rings, keyboard-selectable graph nodes, ARIA live connection announcements, non-color status text, and verified 390px behavior.
+
+## Technology choices
+
+| Layer | Implementation |
+| --- | --- |
+| Frontend | Angular 21.2 (latest stable line compatible with the checked Node 22.22.0 runtime), standalone components/routes, Signals, NgRx Signal Store, RxJS, typed HttpClient, Angular CDK, SCSS, OnPush |
+| API | FastAPI, Pydantic v2, Neo4j Python driver, confluent-kafka |
+| Graph | Neo4j, Graph Data Science PageRank and BFS |
+| Stream | Kafka, Zookeeper, Kafka Connect Neo4j sink, one FastAPI broadcast consumer |
+| Runtime | Kubernetes/Minikube, multi-stage Angular/Nginx image, non-root FastAPI image |
+| Tests | Pytest, Jest, Cypress, Angular ESLint |
+
+Angular 22.1.4 was the newest published package during implementation, but it requires Node 22.22.3 or newer. This repository pins the newest compatible stable line, Angular 21.2.22, rather than requiring a machine-wide Node upgrade.
+
+## Repository layout
+
+```text
+api/                         FastAPI app, models, repository, Kafka hub, tests
+frontend/                    Angular application, Jest tests, Cypress E2E, Nginx image
+k8s/graphstream.yaml         API ConfigMap, application Deployments, Services, probes
+k8s/secrets.example.yaml     Placeholder-only Secret shapes (do not apply unchanged)
+k8s/configure-connector.ps1  Runtime Kafka Connect configuration from Kubernetes Secret
+data_producer.py             Filtered TLC replay producer
+data_loader.py               Existing direct-to-Neo4j batch path
+interface.py                 Backward-compatible PageRank/BFS facade over shared repository
+*-setup.yaml                 Existing Kafka/Zookeeper/Connect infrastructure
+neo4j-values.yaml            Secret-backed Neo4j Helm values with GDS
 ```
 
-## Repository Structure
+## Secure configuration
 
-- `data_producer.py` — Streams parquet taxi data to Kafka topic `nyc_taxicab_data`
-- `data_loader.py` — Batch loads parquet taxi data directly into Neo4j (alternative to streaming)
-- `interface.py` — Provides graph analytics functions (`pagerank`, `bfs`) using Neo4j GDS
-- `tester.py` — Validates data loading and tests analytics functions
-- `zookeeper-setup.yaml` — Kubernetes Service + Deployment for Zookeeper
-- `kafka-setup.yaml` — Kubernetes Service + Deployment for Kafka broker
-- `kafka-neo4j-connector.yaml` — Kubernetes Deployment + Service for Kafka Connect with Neo4j connector
-- `neo4j-values.yaml` — Helm values for deploying Neo4j with GDS plugin
-- `neo4j-service.yaml` — Kubernetes Service to expose Neo4j within the cluster
-- `Dockerfile` — Builds Neo4j image with Python, GDS plugin, and preloaded data
+Tracked files contain placeholders only. Never commit `.env`, Kubernetes Secret values, tokens, or passwords.
 
-## Data Model
+```powershell
+Copy-Item .env.example .env
+# Edit .env locally and replace GRAPHSTREAM_NEO4J_PASSWORD.
+```
 
-The pipeline creates the following graph structure in Neo4j:
+Important boundaries:
 
-- **Nodes**: `(:Location {name: <taxi_zone_id>})`
-- **Relationships**: `(:Location)-[:TRIP {distance, fare, pickup_dt, dropoff_dt}]->(:Location)`
+- FastAPI reads `GRAPHSTREAM_*` environment variables; Angular uses same-origin `/api` and `/ws` URLs only.
+- CORS is restricted by `GRAPHSTREAM_CORS_ORIGINS`; use a comma-separated allowlist.
+- Neo4j passwords are injected through environment variables or Kubernetes Secrets.
+- `neo4j-values.yaml` uses the official chart's `neo4j.passwordFromSecret` option.
+- No Docker `ARG` carries a credential, and no credential is included in an image layer or Angular bundle.
+- User-controlled Cypher values are parameters. Property names and sort expressions use strict server-side allowlists.
 
-**Data Source**: `yellow_tripdata_2022-03.parquet` from NYC TLC Trip Record Data
+Earlier revisions contained a hard-coded classroom/demo Neo4j password and documented passing a GitHub token through a Docker build argument. Both patterns are removed. If a real GitHub token was ever used with the old build command, rotate/revoke it in GitHub because build arguments and image history are not safe secret channels.
 
-**Filtering Logic**:
-- Only taxi trips within Bronx zone IDs
-- Trip distance > 0.1 miles
-- Fare amount > $2.50
-- Selected columns: pickup/dropoff times, location IDs, distance, fare
+## Local frontend and API development
 
----
+### 1. Python environment
 
-## Prerequisites
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+```
 
-### Required Tools
-- **Minikube**: Lightweight Kubernetes for local development
-- **kubectl**: Kubernetes command-line tool
-- **Helm**: Kubernetes package manager
-- **Docker**: Container runtime
-- **Python 3.x**: For running producer and analytics scripts
+Populate `.env` with the local Neo4j password. Keep Kafka/Neo4j at the default forwarded ports or change the corresponding variables.
 
-### Python Dependencies
+### 2. Start FastAPI
+
+```powershell
+uvicorn api.app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Useful checks:
+
+```powershell
+Invoke-RestMethod http://localhost:8000/api/health
+Invoke-RestMethod http://localhost:8000/api/stats
+```
+
+Health always reports API, Neo4j, and Kafka independently. A dependency can be degraded while the endpoint itself still returns a useful 200 response.
+
+### 3. Start Angular
+
+```powershell
+Set-Location frontend
+npm ci
+npm start
+```
+
+Open `http://localhost:4200`. The development proxy forwards `/api` and `/ws` to FastAPI.
+
+## Full Minikube workflow
+
+Prerequisites: Minikube, `kubectl`, Helm 3, and enough resources for Kafka, Connect, Neo4j/GDS, the API, and frontend.
+
+### WSL2 note
+
+The repository can remain on Windows and be used from Ubuntu at `/mnt/d/old own/course-projects/dps_project`. Keep one WSL terminal open while the cluster is running; a one-shot `wsl.exe` command may allow the distribution and its Docker daemon to stop when the command exits. On machines where WSL exposes less than 8 GiB, the verified local cluster size is:
+
 ```bash
-pip install confluent-kafka pandas pyarrow neo4j
+cd "/mnt/d/old own/course-projects/dps_project"
+until docker info >/dev/null 2>&1; do sleep 1; done
+minikube start --driver=docker --cpus=4 --memory=6144
 ```
 
----
-
-## Setup Instructions
-
-### Step 1: Start Minikube with Sufficient Resources
-
-Minikube requires increased resources to run all components:
+All `kubectl`, Helm, and Minikube commands below can then be run in that Ubuntu terminal. Use `bash k8s/configure-connector.sh` instead of the PowerShell connector helper, and expose the app to Windows with:
 
 ```bash
+kubectl port-forward --address=0.0.0.0 service/graphstream-frontend 8080:80
+```
+
+Open `http://localhost:8080` on Windows.
+
+### 1. Start the cluster and create secrets
+
+```powershell
 minikube start --cpus=4 --memory=8192
+
+$env:GRAPHSTREAM_NEO4J_PASSWORD = Read-Host "Local Neo4j password"
+kubectl create secret generic graphstream-neo4j-auth `
+  --from-literal=NEO4J_AUTH="neo4j/$env:GRAPHSTREAM_NEO4J_PASSWORD"
+kubectl create secret generic graphstream-api-secrets `
+  --from-literal=NEO4J_PASSWORD="$env:GRAPHSTREAM_NEO4J_PASSWORD"
 ```
 
-Verify Minikube is running:
-```bash
-minikube status
-```
+Do not apply `k8s/secrets.example.yaml` unchanged; it documents key names only.
 
----
+### 2. Deploy Kafka and Neo4j
 
-### Step 2: Deploy Zookeeper and Kafka
-
-**Deploy Zookeeper** (required for Kafka coordination):
-
-```bash
+```powershell
 kubectl apply -f zookeeper-setup.yaml
-```
-
-**Deploy Kafka broker**:
-
-```bash
 kubectl apply -f kafka-setup.yaml
-```
 
-**Verify deployments**:
-
-```bash
-kubectl get pods
-kubectl get svc
-```
-
-Wait until both pods show `Running` status before proceeding.
-
----
-
-### Step 3: Deploy Neo4j via Helm
-
-**Add Neo4j Helm repository**:
-
-```bash
 helm repo add neo4j https://helm.neo4j.com/neo4j
 helm repo update
-```
-
-**Install Neo4j with custom values**:
-
-```bash
 helm install my-neo4j neo4j/neo4j -f neo4j-values.yaml
-```
-
-The `neo4j-values.yaml` configures:
-- Password: `project1phase2`
-- GDS plugin installation
-- Resource limits and persistent storage
-
-**Deploy Neo4j service** (for internal cluster communication):
-
-```bash
 kubectl apply -f neo4j-service.yaml
+
+kubectl rollout status deployment/zookeeper-deployment --timeout=180s
+kubectl rollout status deployment/kafka-deployment --timeout=180s
+kubectl get pods
 ```
 
-**Verify Neo4j deployment**:
+### 3. Deploy Kafka Connect and configure the sink
 
-```bash
-kubectl get pods | grep neo4j
-```
-
-Wait for the Neo4j pod to be ready (this may take 1-2 minutes).
-
----
-
-### Step 4: Deploy Kafka Connect with Neo4j Connector
-
-**Deploy Kafka Connect**:
-
-```bash
+```powershell
 kubectl apply -f kafka-neo4j-connector.yaml
-```
-
-This deploys a custom image (`veedata/kafka-neo4j-connect`) with the Neo4j Sink Connector pre-installed.
-
-**Verify deployment**:
-
-```bash
-kubectl get pods | grep kafka-neo4j-connector
-```
-
-**Configure the Neo4j Sink Connector**:
-
-Once the Kafka Connect pod is running, you need to create the connector configuration. First, port-forward the Kafka Connect service:
-
-```bash
+kubectl rollout status deployment/kafka-neo4j-connector --timeout=240s
 kubectl port-forward svc/kafka-neo4j-connector-service 8083:8083
 ```
 
-Then, in a new terminal, create the connector via REST API:
+In another terminal:
 
-```bash
-curl -X POST http://localhost:8083/connectors \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "neo4j-sink",
-    "config": {
-      "connector.class": "streams.kafka.connect.sink.Neo4jSinkConnector",
-      "topics": "nyc_taxicab_data",
-      "neo4j.server.uri": "bolt://neo4j-service:7687",
-      "neo4j.authentication.basic.username": "neo4j",
-      "neo4j.authentication.basic.password": "project1phase2",
-      "neo4j.topic.cypher.nyc_taxicab_data": "MERGE (start:Location {name: toInteger(event.PULocationID)}) MERGE (end:Location {name: toInteger(event.DOLocationID)}) CREATE (start)-[:TRIP {distance: toFloat(event.trip_distance), fare: toFloat(event.fare_amount)}]->(end)"
-    }
-  }'
+```powershell
+.\k8s\configure-connector.ps1
+Invoke-RestMethod http://localhost:8083/connectors/neo4j-sink/status
 ```
 
-**Verify connector is running**:
+From WSL, use `bash k8s/configure-connector.sh` and `curl http://localhost:8083/connectors/neo4j-sink/status` instead.
 
-```bash
-curl http://localhost:8083/connectors/neo4j-sink/status
+The script resolves the Neo4j password from `graphstream-api-secrets` at runtime and posts it to Kafka Connect. It never writes the value to the repository.
+
+### 4. Build and deploy the application images
+
+Run these commands from the repository root:
+
+```powershell
+minikube image build -t graphstream-api:local -f api/Dockerfile .
+minikube image build -t graphstream-frontend:local -f frontend/Dockerfile .
+kubectl apply -f k8s/graphstream.yaml
+kubectl rollout status deployment/graphstream-api --timeout=180s
+kubectl rollout status deployment/graphstream-frontend --timeout=180s
+minikube service graphstream-frontend --url
 ```
 
----
+Open the printed URL. The frontend Nginx server proxies API and WebSocket traffic to the internal `graphstream-api` Service.
 
-### Step 5: Expose Ports for External Access
+### 5. Replay the TLC stream
 
-To access Neo4j Browser and allow the data producer to send messages to Kafka, you need to forward the necessary ports:
+Download `yellow_tripdata_2022-03.parquet` from the [NYC TLC trip record data page](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) and place it at the configured `GRAPHSTREAM_TAXI_DATA_PATH`.
 
-**Expose Neo4j Browser (port 7474) and Bolt (port 7687)**:
-
-```bash
-kubectl port-forward svc/neo4j-service 7474:7474 7687:7687
-```
-
-**In a new terminal, expose Kafka (port 9092)**:
-
-```bash
+```powershell
 kubectl port-forward svc/kafka-service 9092:9092
-```
-
-Keep these port-forward commands running in separate terminals.
-
-**Access Neo4j Browser**:
-
-Open http://localhost:7474 in your web browser.
-
-- Username: `neo4j`
-- Password: `project1phase2`
-
----
-
-### Step 6: Run the Data Producer
-
-With all services running and ports forwarded, start streaming data to Kafka:
-
-```bash
+$env:GRAPHSTREAM_KAFKA_BOOTSTRAP_SERVERS = "localhost:9092"
+$env:GRAPHSTREAM_TAXI_DATA_PATH = "yellow_tripdata_2022-03.parquet"
 python data_producer.py
 ```
 
-The producer will:
-- Read `yellow_tripdata_2022-03.parquet`
-- Filter Bronx taxi trips
-- Stream records to Kafka topic `nyc_taxicab_data` every 0.25 seconds
-- Kafka Connect will automatically consume and write to Neo4j
+The producer emits pickup/dropoff zone IDs, distance, fare, and original pickup/dropoff timestamps. Kafka Connect stores them as `TRIP` relationships while the separate `graphstream-live-api` consumer group broadcasts the same replay events to Angular.
 
-**Monitor progress** in the terminal output. You should see messages like:
-```
-1
-Message sent to Kafka: b'{"trip_distance":1.2,"PULocationID":42,"DOLocationID":74,"fare_amount":8.5}'
-```
+For a short UI demonstration, set `GRAPHSTREAM_REPLAY_LIMIT=25` before running the producer. Replays are idempotent in Neo4j, so resending an identical TLC record updates the live WebSocket feed without duplicating the stored relationship.
 
----
+### Batch-loader alternative
 
-### Step 7: Verify Data in Neo4j
-
-Once data starts flowing, verify in Neo4j Browser:
-
-**Check node count** (should eventually be 42 unique Bronx locations):
-```cypher
-MATCH (n:Location) RETURN count(n);
-```
-
-**Check relationship count** (should be 1530 trips):
-```cypher
-MATCH ()-[r:TRIP]->() RETURN count(r);
-```
-
-**Visualize a sample**:
-```cypher
-MATCH (start:Location)-[trip:TRIP]->(end:Location)
-RETURN start, trip, end
-LIMIT 50;
-```
-
----
-
-## Using the Analytics Interface
-
-The `interface.py` file provides two graph analytics functions:
-
-### PageRank Algorithm
-
-Identifies the most important/connected taxi zones:
-
-```python
-from interface import Interface
-
-db = Interface("neo4j://localhost:7687", "neo4j", "project1phase2")
-
-# Run PageRank with max 20 iterations, weighted by distance
-result = db.pagerank(max_iterations=20, weight_property="distance")
-print("Highest ranked:", result[0])
-print("Lowest ranked:", result[1])
-
-db.close()
-```
-
-Returns the highest and lowest ranked locations.
-
-### Breadth-First Search (BFS)
-
-Finds the shortest path between two taxi zones:
-
-```python
-from interface import Interface
-
-db = Interface("neo4j://localhost:7687", "neo4j", "project1phase2")
-
-# Find path from location 3 to location 247
-paths = db.bfs(start_node=3, last_node=247)
-print("Paths found:", paths)
-
-db.close()
-```
-
-Returns a list of paths with location names.
-
----
-
-## Testing the Setup
-
-Run the automated tests:
-
-```bash
-python tester.py
-```
-
-The tester will:
-1. Wait for Neo4j to be available
-2. Verify node and relationship counts
-3. Test PageRank implementation
-4. Test BFS implementation
-
-Expected output:
-```
-Server is running
-----------------------------------
-Testing if data is loaded into the database
-    Count of Nodes is correct: PASS
-    Count of Edges is correct: PASS
-```
-
----
-
-## Alternative: Docker-Only Setup (Without Streaming)
-
-If you want to test Neo4j and the data model without the full Kubernetes streaming pipeline:
-
-### 1. Setup Environment Variables
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` and add:
-```
-GITHUB_TOKEN=your_github_token_here
-NEO4J_AUTH=neo4j/project1phase2
-```
-
-### 2. Build and Run Docker Container
-
-Load environment variables (PowerShell):
+With Neo4j forwarded and `GRAPHSTREAM_NEO4J_PASSWORD` set:
 
 ```powershell
-Get-Content .env | ForEach-Object {
-  if ($_ -match '^\s*([^#][^=]*)=(.*)$') {
-    Set-Item -Path ("Env:" + $matches[1].Trim()) -Value $matches[2].Trim()
-  }
-}
+kubectl port-forward svc/neo4j-service 7474:7474 7687:7687
+python data_loader.py
 ```
 
-Build the image:
+The original batch path remains supported and uses parameterized Cypher.
+
+## API contract
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/health` | Independent API, Neo4j, and Kafka states |
+| `GET /api/stats` | Actual graph counts/aggregates and ingestion state |
+| `GET /api/zones` | Validated zone filter, sort, and limit with degree/volume metrics |
+| `GET /api/rankings` | Isolated PageRank projection; `distance`/`fare` weight allowlist |
+| `GET /api/routes` | Validated directed BFS with explicit missing/no-path results |
+| `GET /api/trips` | Paginated recent trips with zone, fare, distance, and time filters |
+| `WS /ws/trips` | Shared-consumer live replay broadcast |
+
+FastAPI also exposes local OpenAPI documentation at `http://localhost:8000/docs`.
+
+## Testing and verification
 
 ```powershell
-docker build `
-  --build-arg GITHUB_TOKEN=$env:GITHUB_TOKEN `
-  --build-arg NEO4J_AUTH=$env:NEO4J_AUTH `
-  -t dps-neo4j .
+# Backend unit tests; live integration is skipped unless explicitly enabled
+.\.venv\Scripts\python.exe -m pytest --cov=api.app --cov-report=term-missing
+.\.venv\Scripts\ruff.exe check api interface.py data_loader.py data_producer.py tester.py
+
+# Opt-in live Neo4j/GDS integration
+$env:GRAPHSTREAM_RUN_INTEGRATION = "1"
+.\.venv\Scripts\python.exe -m pytest -m integration
+
+# Existing live pipeline smoke check
+.\.venv\Scripts\python.exe tester.py
+
+# Frontend
+Set-Location frontend
+npm run lint
+npm run test:unit
+npm run build
+npm run e2e       # requires npm start in another terminal
 ```
 
-Run the container:
+Container and Kubernetes checks:
 
 ```powershell
-docker run -d --name dps-neo4j --env-file .env -p 7474:7474 -p 7687:7687 dps-neo4j
+docker build -t graphstream-api:test -f api/Dockerfile .
+docker build -t graphstream-frontend:test -f frontend/Dockerfile .
+kubectl apply --dry-run=client --validate=false -f k8s/graphstream.yaml
+kubectl apply --dry-run=client --validate=false -f kafka-setup.yaml
+kubectl apply --dry-run=client --validate=false -f zookeeper-setup.yaml
+kubectl apply --dry-run=client --validate=false -f kafka-neo4j-connector.yaml
 ```
 
-The Dockerfile will automatically load data during build using `data_loader.py`.
+The Cypress suite covers overview loading, graph keyboard selection, BFS routing/highlighting, live-stream connection/replay state, degraded infrastructure, and a 390px no-overflow assertion. Screenshot data is a test fixture, not a claim that local services were running during documentation capture.
 
-Access Neo4j Browser at http://localhost:7474
+## Dataset verification
 
----
+The repository filter was executed against the official March 2022 Yellow Taxi parquet (55,682,369 bytes):
+
+```text
+Qualifying trips:       1,530
+Unique Bronx zones:        42
+Total filtered fare: $28,640.86
+Pickup range: 2022-03-01 02:07:04 through 2022-03-31 23:50:24
+```
+
+The untrimmed mean distance is 42.4425 miles because source records include distance outliers; GraphStream reports the actual stored aggregate and does not hide or replace it with a marketing metric.
 
 ## Troubleshooting
 
-### Minikube Issues
-
-**Insufficient resources**:
-```bash
-minikube delete
-minikube start --cpus=4 --memory=8192
-```
-
-**Check logs**:
-```bash
-kubectl logs <pod-name>
-```
-
-### Kafka Connection Issues
-
-**Verify Kafka is reachable**:
-```bash
-kubectl exec -it <kafka-pod-name> -- kafka-topics --list --bootstrap-server localhost:9092
-```
-
-**Check advertised listeners** in `kafka-setup.yaml`:
-- Must include both `PLAINTEXT://localhost:9092` and `PLAINTEXT_INTERNAL://kafka-service:29092`
-
-### Neo4j Not Accessible
-
-**Check pod status**:
-```bash
-kubectl get pods | grep neo4j
-kubectl describe pod <neo4j-pod-name>
-```
-
-**Wait for initialization**: Neo4j can take 1-2 minutes to fully start with GDS plugin.
-
-### Kafka Connect Issues
-
-**Check connector status**:
-```bash
-curl http://localhost:8083/connectors/neo4j-sink/status
-```
-
-**View connector logs**:
-```bash
-kubectl logs <kafka-neo4j-connector-pod-name>
-```
-
-**Common issues**:
-- Connector not created: Make sure to POST the connector configuration (Step 4)
-- Authentication failed: Verify Neo4j password matches in both `neo4j-values.yaml` and connector config
-- Topic not found: Ensure data producer has created the topic or enable auto-create in Kafka config
-
-### Data Producer Issues
-
-**Module not found**:
-```bash
-pip install confluent-kafka pandas pyarrow
-```
-
-**Cannot connect to Kafka**:
-- Verify port-forward is running: `kubectl port-forward svc/kafka-service 9092:9092`
-- Check Kafka pod is running: `kubectl get pods | grep kafka`
-
-**Parquet file not found**:
-- Download from: https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2022-03.parquet
-- Place in the same directory as `data_producer.py`
-
----
+- **Health shows Neo4j degraded:** verify `kubectl get pods`, the `neo4j-service` selector, the password Secrets, and port 7687. The API returns exception types, not credential-bearing driver messages.
+- **Kafka degraded or live stream reconnecting:** verify the broker, `kafka-service:29092` inside Kubernetes, the `nyc_taxicab_data` topic, and API logs. The browser reconnects automatically up to a 30-second delay.
+- **Trips appear live but not in Neo4j:** check `Invoke-RestMethod http://localhost:8083/connectors/neo4j-sink/status` and the Connect pod logs.
+- **PageRank/BFS fails:** confirm the GDS plugin is installed and that `Location`/`TRIP` data exists. Projections use unique names and are cleaned in `finally` blocks.
+- **CORS error during local development:** add only the exact frontend origin to `GRAPHSTREAM_CORS_ORIGINS` and restart FastAPI.
+- **Parquet missing:** set `GRAPHSTREAM_TAXI_DATA_PATH` to the downloaded TLC file.
+- **Minikube resource pressure:** inspect `kubectl top pods` and increase Minikube memory/CPU rather than removing requests/limits.
 
 ## Cleanup
 
-To remove all deployed resources:
-
-```bash
-# Remove Helm deployment
-helm uninstall my-neo4j
-
-# Remove Kubernetes resources
+```powershell
+kubectl delete -f k8s/graphstream.yaml
 kubectl delete -f kafka-neo4j-connector.yaml
 kubectl delete -f kafka-setup.yaml
 kubectl delete -f zookeeper-setup.yaml
 kubectl delete -f neo4j-service.yaml
-
-# Stop Minikube
+helm uninstall my-neo4j
 minikube stop
-
-# (Optional) Delete Minikube cluster
-minikube delete
+$env:GRAPHSTREAM_NEO4J_PASSWORD = $null
 ```
 
-To remove Docker container:
-
-```powershell
-docker stop dps-neo4j
-docker rm dps-neo4j
-docker rmi dps-neo4j
-```
-
----
-
-## Configuration Reference
-
-### Neo4j Configuration (neo4j-values.yaml)
-- Password: `project1phase2`
-- GDS Plugin: Enabled
-- CPU: 500m request, 1000m limit
-- Memory: 1Gi request, 2Gi limit
-
-### Kafka Configuration (kafka-setup.yaml)
-- Broker ID: 1
-- Zookeeper: `zookeeper-service:2181`
-- Topic Auto-create: Enabled
-- Replication Factor: 1 (suitable for single-broker development)
-
-### Data Producer Configuration (data_producer.py)
-- Topic: `nyc_taxicab_data`
-- Bootstrap Server: `localhost:9092`
-- Message Interval: 0.25 seconds
-- Filter: Bronx zones only
-
----
-
-## Architecture Notes
-
-**Why Kubernetes?**
-- Orchestrates multiple distributed components
-- Provides service discovery and load balancing
-- Enables horizontal scaling for production deployments
-
-**Why Kafka?**
-- Decouples data producers from consumers
-- Handles high-throughput streaming
-- Provides durability and replay capabilities
-- Enables multiple consumers for the same data stream
-
-**Why Neo4j Graph Database?**
-- Optimized for relationship-heavy queries
-- Native graph algorithms (PageRank, BFS, etc.) via GDS
-- Visual exploration of connected data
-- Efficient traversal operations
-
-**Why Kafka Connect?**
-- Declarative data pipelines without custom code
-- Built-in fault tolerance and scalability
-- Neo4j Sink Connector handles Cypher translation
-- Simplifies integration between Kafka and Neo4j
-
+`minikube delete` is intentionally omitted from normal cleanup because it destroys the cluster and persisted local data.

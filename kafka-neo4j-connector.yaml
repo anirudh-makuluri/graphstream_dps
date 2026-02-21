@@ -16,8 +16,9 @@ spec:
     spec:
       containers:
         - name: kafka-neo4j-connector
-          image: veedata/kafka-neo4j-connect:latest
-          imagePullPolicy: Always  # <-- force fresh pull
+          image: veedata/kafka-neo4j-connect@sha256:1599e8f5b778fcb2632e321e390c4d674d81c49e36de4e23254ae79d0ca6d81f
+          imagePullPolicy: IfNotPresent
+          command: ["/etc/confluent/docker/run"]
           ports:
             - containerPort: 8083
           env:
@@ -26,7 +27,7 @@ spec:
             - name: CONNECT_REST_PORT
               value: "8083"
             - name: CONNECT_REST_ADVERTISED_HOST_NAME
-              value: "kafka-neo4j-connector"
+              value: "kafka-neo4j-connector-service"
             - name: CONNECT_GROUP_ID
               value: "quickstart"
             - name: CONNECT_CONFIG_STORAGE_TOPIC
@@ -44,7 +45,35 @@ spec:
             - name: CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE
               value: "false"
             - name: CONNECT_PLUGIN_PATH
-              value: "/usr/share/java,/etc/kafka-connect/jars"
+              value: "/usr/share/confluent-hub-components/neo4j-kafka-connect-neo4j"
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xms256M -Xmx512M"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8083
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /
+              port: 8083
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 18
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8083
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "384Mi"
+            limits:
+              cpu: "750m"
+              memory: "1536Mi"
 ---
 apiVersion: v1
 kind: Service

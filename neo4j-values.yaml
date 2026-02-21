@@ -1,11 +1,13 @@
 neo4j:
   name: my-neo4j-release
-  password: project1phase2
+  passwordFromSecret: graphstream-neo4j-auth
+
+logInitialPassword: false
 
 acceptLicenseAgreement: "yes"
 
-plugins:
-  - graph-data-science
+env:
+  NEO4J_PLUGINS: '["graph-data-science"]'
 
 resources:
   requests:

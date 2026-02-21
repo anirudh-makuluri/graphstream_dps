@@ -1,0 +1,18 @@
+<header class="page-header"><div><p class="eyebrow">Graph explorer</p><h1>See how taxi zones connect</h1><p>Relationship samples are drawn from the current filtered trip response. Node metrics represent the full stored graph.</p></div><span class="data-badge">{{ store.zones().length }} nodes · {{ visibleRelationshipCount() }} sampled trips</span></header>
+
+<app-filter-panel title="Relationship filters">
+  <label>Minimum route volume<input type="number" min="1" [value]="minVolume()" (input)="minVolume.set(numberValue($event))" /></label>
+  <label>Minimum fare<input type="number" min="0" step="1" [value]="minFare()" (input)="minFare.set(numberValue($event))" /></label>
+  <label>Minimum distance<input type="number" min="0" step=".5" [value]="minDistance()" (input)="minDistance.set(numberValue($event))" /></label>
+</app-filter-panel>
+
+@if (store.loading() && !store.zones().length) { <section class="panel"><app-loading-skeleton [rows]="[1,2,3,4,5]" /></section> }
+@else if (store.error()) { <app-state-panel kind="error" title="Graph data is unavailable" [message]="store.error()!" actionLabel="Reload graph" (action)="store.loadZones()" /> }
+@else {
+  <div class="explorer-grid">
+    <app-graph-visualization [zones]="store.zones()" [trips]="store.recentTrips()" [rankings]="store.rankings()"
+      [minRelationshipVolume]="minVolume()" [minFare]="minFare()" [minDistance]="minDistance()" (selected)="selectedZone.set($event)" />
+    @if (selectedZone()) { <app-zone-details [zone]="selectedZone()" /> }
+    @else { <aside class="panel selection-prompt"><span aria-hidden="true">◎</span><h2>Select a taxi zone</h2><p>Choose a node in the graph to inspect its graph degree, inbound and outbound volume, fare, and distance.</p></aside> }
+  </div>
+}

@@ -1,0 +1,18 @@
+:host { display: block; min-width: 0; }
+.graph-shell { background: linear-gradient(145deg, rgba(16, 27, 46, .95), rgba(9, 16, 29, .98)); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+.graph-toolbar { align-items: center; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; padding: .8rem 1rem; }
+svg { cursor: grab; display: block; min-height: 300px; touch-action: none; width: 100%; }
+svg:active { cursor: grabbing; }
+.graph-edge { stroke: #34425b; opacity: .5; }
+.graph-edge--path { filter: url(#glow); opacity: 1; stroke: #ffc857; }
+.graph-node { cursor: pointer; outline: none; }
+.graph-node circle { stroke: #0d1727; stroke-width: 2; transition: stroke .15s, stroke-width .15s; }
+.graph-node text { fill: #07111f; font-size: 7px; font-weight: 800; pointer-events: none; text-anchor: middle; }
+.graph-node:focus circle, .graph-node:hover circle, .graph-node--selected circle { stroke: #fff; stroke-width: 4; }
+.graph-node--path circle { filter: url(#glow); stroke: #ffc857; stroke-width: 4; }
+.graph-help { border-top: 1px solid var(--line); color: var(--muted); font-size: .75rem; margin: 0; padding: .65rem 1rem; text-align: center; }
+.accessible-data { border-top: 1px solid var(--line); padding: .8rem 1rem; }
+.accessible-data summary { color: var(--muted); cursor: pointer; font-size: .85rem; }
+.graph-empty { align-items: center; color: var(--muted); display: flex; flex-direction: column; min-height: 360px; justify-content: center; }
+.graph-empty span { font-size: 3rem; }
+@media (max-width: 600px) { svg { min-height: 260px; } .graph-toolbar { align-items: flex-start; gap: .7rem; } }

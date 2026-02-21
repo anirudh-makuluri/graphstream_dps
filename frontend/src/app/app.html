@@ -1,0 +1,22 @@
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Primary navigation">
+    <a class="brand" routerLink="/overview" aria-label="GraphStream home">
+      <span class="brand__mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span><strong>GraphStream</strong><small>Mobility analytics</small></span>
+    </a>
+    <nav>
+      @for (item of navigation; track item.path) {
+        <a [routerLink]="item.path" routerLinkActive="active"><span class="nav-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></a>
+      }
+    </nav>
+    <div class="sidebar__footer">
+      <span class="replay-pulse" aria-hidden="true"></span>
+      <div><strong>Replay environment</strong><small>Public NYC TLC dataset</small></div>
+    </div>
+  </aside>
+  <main id="main-content" tabindex="-1"><router-outlet /></main>
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    @for (item of navigation; track item.path) {<a [routerLink]="item.path" routerLinkActive="active"><span aria-hidden="true">{{ item.icon }}</span><small>{{ item.label.split(' ')[0] }}</small></a>}
+  </nav>
+</div>

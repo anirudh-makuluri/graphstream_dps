@@ -1,3 +1,14 @@
 .env
 .env.*
 !.env.example
+.pytest_cache/
+__pycache__/
+*.py[cod]
+.coverage
+htmlcov/
+frontend/.angular/
+frontend/dist/
+frontend/coverage/
+frontend/cypress/screenshots/
+frontend/cypress/videos/
+*.parquet

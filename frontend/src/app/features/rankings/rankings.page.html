@@ -1,0 +1,24 @@
+<header class="page-header"><div><p class="eyebrow">PageRank analysis</p><h1>Find influential taxi zones</h1><p>PageRank rewards zones connected by important incoming trips. Weighting by fare or distance gives larger relationships more influence; it does not measure popularity alone.</p></div></header>
+
+<section class="analysis-controls panel" aria-label="PageRank controls">
+  <label for="weight">Relationship weight<select id="weight" [ngModel]="weight()" (ngModelChange)="weight.set($event)"><option value="distance">Trip distance</option><option value="fare">Trip fare</option></select></label>
+  <label for="iterations">Maximum iterations<input id="iterations" type="number" min="1" max="100" [ngModel]="iterations()" (ngModelChange)="iterations.set(+$event)" /></label>
+  <button class="button button--primary" type="button" [disabled]="store.loading() || iterations() < 1 || iterations() > 100" (click)="run()">{{ store.loading() ? 'Calculating…' : 'Run PageRank' }}</button>
+</section>
+
+<div class="dashboard-grid rankings-layout">
+  <section class="panel">
+    <div class="panel-heading"><div><p class="eyebrow">Rank distribution</p><h2>Relative influence</h2></div><span class="data-badge">{{ weight() }} weighted</span></div>
+    <div class="rank-viz" role="img" aria-label="Bar chart of PageRank scores">
+      @for (item of store.rankings().slice(0, 12); track item.zone_id) {<div><span>Zone {{ item.zone_id }}</span><i [style.width.%]="(item.score / (store.rankings()[0]?.score || 1)) * 100"></i></div>}
+    </div>
+  </section>
+  <aside class="panel explainer"><span class="explainer__icon" aria-hidden="true">i</span><h2>How to read this</h2><p>A higher score means a zone receives connections from other well-connected zones. Changing the weight changes how strongly each trip contributes.</p><p class="subtle">The API creates an isolated in-memory GDS projection for each request and cleans it up afterward.</p></aside>
+</div>
+
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">All results</p><h2>Zone rankings</h2></div><div class="table-tools"><label>Filter zone<span class="sr-only"> ID</span><input type="search" placeholder="e.g. 159" (input)="filter.set($any($event.target).value)" /></label><button class="button button--ghost button--small" type="button" (click)="toggleSort()">{{ descending() ? 'Highest first' : 'Lowest first' }}</button></div></div>
+  @if (store.error()) { <app-state-panel kind="error" title="PageRank unavailable" [message]="store.error()!" actionLabel="Try again" (action)="run()" /> }
+  @else if (visibleRankings().length) { <app-ranking-table [items]="visibleRankings()" /> }
+  @else { <app-state-panel title="No ranking results" message="Run PageRank or adjust the zone filter." /> }
+</section>

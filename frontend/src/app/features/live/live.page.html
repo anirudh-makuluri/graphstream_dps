@@ -1,0 +1,18 @@
+<header class="page-header"><div><p class="eyebrow">Live trips</p><h1>Watch the replay as it arrives</h1><p>Events are replayed or simulated from the public NYC TLC dataset. This is not live passenger telemetry.</p></div><div class="button-row"><button class="button button--secondary" type="button" (click)="togglePause()">{{ paused() ? '▶ Resume' : 'Ⅱ Pause' }}</button><button class="button button--ghost" type="button" (click)="clear()">Clear</button></div></header>
+
+<app-connection-banner [state]="paused() ? 'disconnected' : state()" [message]="paused() ? 'Display paused; incoming events are intentionally ignored.' : state() === 'connected' ? 'Connected to the shared GraphStream Kafka consumer.' : state() === 'reconnecting' ? 'Connection lost. Retrying with exponential backoff.' : 'Opening the live trip channel…'" />
+
+<app-filter-panel title="Client-side stream filters"><label>Zone ID<input type="number" min="1" placeholder="Any zone" (input)="setZone($any($event.target).value)" /></label><label>Minimum fare<input type="number" min="0" step="1" value="0" (input)="setMinFare($any($event.target).value)" /></label><span class="data-badge">{{ filteredEvents().length }} visible / {{ events().length }} buffered</span></app-filter-panel>
+
+@if (!events().length) {
+  <app-state-panel title="Waiting for replayed trips" message="Start data_producer.py after Kafka is ready. New events will appear here automatically." />
+} @else {
+  <section class="panel live-panel" aria-label="Virtualized live trip event list">
+    <div class="live-table-head" aria-hidden="true"><span>Route</span><span>Distance</span><span>Fare</span><span>Source</span></div>
+    <cdk-virtual-scroll-viewport itemSize="62" class="live-viewport">
+      <article *cdkVirtualFor="let event of filteredEvents(); trackBy: trackEvent" class="live-row">
+        <strong>{{ event.trip.pickup_zone_id }} → {{ event.trip.destination_zone_id }}</strong><span>{{ event.trip.distance | number:'1.1-2' }} mi</span><span>{{ event.trip.fare | currency }}</span><span class="replay-label">Replayed TLC data</span>
+      </article>
+    </cdk-virtual-scroll-viewport>
+  </section>
+}

@@ -1,0 +1,46 @@
+<section class="graph-shell" aria-label="Interactive taxi zone graph">
+  <div class="graph-toolbar">
+    <app-graph-legend [showPath]="path().length > 0" />
+    <button class="button button--ghost button--small" type="button" (click)="resetView()">Reset view</button>
+  </div>
+
+  @if (nodes().length) {
+    <svg viewBox="0 0 780 470" role="img" aria-labelledby="graph-title graph-description"
+      (wheel)="onWheel($event)" (pointerdown)="startPan($event)" (pointermove)="pan($event)"
+      (pointerup)="endPan()" (pointercancel)="endPan()">
+      <title id="graph-title">Taxi zone relationship graph</title>
+      <desc id="graph-description">Use the mouse wheel to zoom, drag to pan, or tab to a node and press Enter for details.</desc>
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#52627e" />
+        </marker>
+        <filter id="glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <g [attr.transform]="transform()">
+        @for (edge of edges(); track edge.key) {
+          <line [attr.x1]="edge.source.x" [attr.y1]="edge.source.y" [attr.x2]="edge.target.x" [attr.y2]="edge.target.y"
+            [class.graph-edge--path]="edge.onPath" class="graph-edge" [attr.stroke-width]="edgeWidth(edge.volume)" marker-end="url(#arrow)" />
+        }
+        @for (node of nodes(); track node.zone_id) {
+          <g class="graph-node" role="button" tabindex="0"
+            [attr.aria-label]="'Taxi zone ' + node.zone_id + ', ' + node.trip_volume + ' connected trips'"
+            [class.graph-node--selected]="selectedId() === node.zone_id"
+            [class.graph-node--path]="isPathNode(node.zone_id)"
+            (click)="choose(node, $event)" (keydown.enter)="choose(node, $event)" (keydown.space)="choose(node, $event)">
+            <circle [attr.cx]="node.x" [attr.cy]="node.y" [attr.r]="node.radius" [attr.fill]="node.color" />
+            <text [attr.x]="node.x" [attr.y]="node.y + 3">{{ node.zone_id }}</text>
+          </g>
+        }
+      </g>
+    </svg>
+    <p class="graph-help">Scroll to zoom · drag to pan · select a node for details</p>
+    <details class="accessible-data">
+      <summary>View graph as accessible data</summary>
+      <div class="table-scroll"><table><thead><tr><th scope="col">Zone</th><th scope="col">Trips</th><th scope="col">Degree</th><th scope="col">PageRank</th></tr></thead>
+        <tbody>@for (node of nodes(); track node.zone_id) {<tr><td>Zone {{ node.zone_id }}</td><td>{{ node.trip_volume }}</td><td>{{ node.graph_degree }}</td><td>{{ node.rankScore | number:'1.4-5' }}</td></tr>}</tbody>
+      </table></div>
+    </details>
+  } @else {
+    <div class="graph-empty"><span aria-hidden="true">◎</span><p>No graph nodes match the current data.</p></div>
+  }
+</section>

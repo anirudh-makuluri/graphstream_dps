@@ -1,0 +1,48 @@
+<header class="page-header">
+  <div><p class="eyebrow">Operations overview</p><h1>Mobility network, at a glance</h1><p>Live pipeline health and graph-derived activity across Bronx taxi zones.</p></div>
+  <button class="button button--secondary" type="button" (click)="store.loadOverview()">↻ Refresh data</button>
+</header>
+
+@if (store.error()) {
+  <app-state-panel kind="error" title="GraphStream cannot reach the analytics layer" [message]="store.error()!" actionLabel="Try again" (action)="store.loadOverview()" />
+} @else if (store.loading() && !store.stats()) {
+  <div class="metric-grid"><app-loading-skeleton /><app-loading-skeleton /><app-loading-skeleton /><app-loading-skeleton /></div>
+} @else if (store.stats(); as stats) {
+  @if (store.degraded()) {
+    <div class="notice notice--warning" role="status"><strong>Partial service interruption</strong><span>Available metrics remain visible. Review service health below.</span></div>
+  }
+  <section class="metric-grid" aria-label="Network metrics">
+    <app-metric-card label="Taxi zones" [value]="(stats.node_count | number:'1.0-0') ?? '0'" hint="Location nodes in Neo4j" icon="⬡" />
+    <app-metric-card label="Recorded trips" [value]="(stats.trip_count | number:'1.0-0') ?? '0'" hint="TRIP relationships in Neo4j" icon="↗" />
+    <app-metric-card label="Total fare" [value]="(stats.total_fare | currency) ?? '$0'" hint="Sum of stored trip fares" icon="$" />
+    <app-metric-card label="Average distance" [value]="((stats.average_distance | number:'1.1-2') ?? '0') + ' mi'" hint="Across stored relationships" icon="⌁" />
+  </section>
+
+  <div class="dashboard-grid dashboard-grid--overview">
+    <section class="panel service-panel">
+      <div class="panel-heading"><div><p class="eyebrow">Pipeline health</p><h2>Service connections</h2></div><span class="subtle">Checked now</span></div>
+      @if (store.health(); as health) {
+        <ul class="service-list">
+          <li><span><b>API gateway</b><small>Angular REST and WebSocket edge</small></span><app-status-indicator [status]="health.api.status" /></li>
+          <li><span><b>Neo4j graph</b><small>{{ health.neo4j.detail || 'Graph queries responding' }}</small></span><app-status-indicator [status]="health.neo4j.status" /></li>
+          <li><span><b>Kafka stream</b><small>{{ health.kafka.detail || 'Broker metadata reachable' }}</small></span><app-status-indicator [status]="health.kafka.status" /></li>
+          <li><span><b>Live consumer</b><small>Group: {{ stats.ingestion.consumer_group }}</small></span><app-status-indicator [status]="stats.ingestion.state === 'listening' ? 'listening' : 'stopped'" [label]="stats.ingestion.state" /></li>
+        </ul>
+      }
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading"><div><p class="eyebrow">Graph signal</p><h2>Highest-ranked zones</h2></div><a routerLink="/rankings">View all →</a></div>
+      @if (store.topRankedZones().length) { <app-ranking-table [items]="store.topRankedZones()" /> }
+      @else { <p class="subtle">No PageRank results are available.</p> }
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-heading"><div><p class="eyebrow">Recent ingestion</p><h2>Latest stored trips</h2></div><a routerLink="/live">Open live stream →</a></div>
+    @if (store.recentTrips().length) { <app-trip-table [trips]="store.recentTrips()" /> }
+    @else { <app-state-panel title="No trips stored yet" message="Start the replay producer to send public NYC TLC records through Kafka." /> }
+  </section>
+} @else {
+  <app-state-panel title="No graph metrics yet" message="Neo4j is connected but the graph does not contain taxi trips. Run the batch loader or replay producer." />
+}

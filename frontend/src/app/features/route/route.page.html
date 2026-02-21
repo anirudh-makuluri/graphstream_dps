@@ -1,0 +1,22 @@
+<header class="page-header"><div><p class="eyebrow">Route explorer</p><h1>Trace a path through the graph</h1><p>Breadth-first search returns the fewest directed trip relationships between two stored taxi zones.</p></div></header>
+
+<section class="route-builder panel">
+  <div class="route-field"><label for="start-zone">Start zone</label><select id="start-zone" [ngModel]="start()" (ngModelChange)="start.set($event === null ? null : +$event)"><option [ngValue]="null">Choose a zone</option>@for (zone of store.zoneIds(); track zone) {<option [ngValue]="zone">Zone {{ zone }}</option>}</select></div>
+  <span class="route-arrow" aria-hidden="true">→</span>
+  <div class="route-field"><label for="destination-zone">Destination zone</label><select id="destination-zone" [ngModel]="destination()" (ngModelChange)="destination.set($event === null ? null : +$event)"><option [ngValue]="null">Choose a zone</option>@for (zone of store.zoneIds(); track zone) {<option [ngValue]="zone">Zone {{ zone }}</option>}</select></div>
+  <button class="button button--primary" type="button" [disabled]="loading() || !store.zoneIds().length" (click)="findRoute()">{{ loading() ? 'Finding route…' : 'Find shortest path' }}</button>
+</section>
+
+@if (error()) { <app-state-panel kind="error" title="Route unavailable" [message]="error()!" /> }
+@if (result(); as route) {
+  <div class="route-result" role="status" aria-live="polite" [class.route-result--empty]="!route.found">
+    <span aria-hidden="true">{{ route.found ? '✓' : '∅' }}</span><div><strong>{{ route.message }}</strong>
+    @if (route.found) { <p>{{ route.hops }} {{ route.hops === 1 ? 'hop' : 'hops' }} · {{ route.path.join(' → ') }}</p> } @else { <p>Try another pair of zones; the graph is directed.</p> }</div>
+  </div>
+}
+
+<div class="explorer-grid">
+  <app-graph-visualization [zones]="store.zones()" [trips]="store.recentTrips()" [path]="result()?.path ?? []" (selected)="selectedZone.set($event)" />
+  @if (selectedZone()) { <app-zone-details [zone]="selectedZone()" /> }
+  @else { <aside class="panel selection-prompt"><span aria-hidden="true">⌁</span><h2>Path context</h2><p>The highlighted route will appear in amber. Select any node to inspect it.</p></aside> }
+</div>
